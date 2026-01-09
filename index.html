@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MTG Card Extractor (Pro)</title>
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f4f4f9; color: #333; display: flex; justify-content: center; padding: 20px; }
+        .container { background: white; width: 650px; padding: 30px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { margin-top: 0; color: #2c3e50; font-size: 24px; text-align: center; }
+        
+        /* Drop Zone */
+        .drop-zone { border: 2px dashed #bdc3c7; border-radius: 6px; padding: 30px; text-align: center; color: #7f8c8d; cursor: pointer; transition: 0.2s; margin-bottom: 15px; position: relative; }
+        .drop-zone:hover, .drop-zone.dragover { border-color: #3498db; background: #ecf0f1; color: #3498db; }
+        input[type="file"] { display: none; }
+        
+        /* Toolbar */
+        .toolbar { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+        .tool-btn { padding: 6px 12px; font-size: 13px; cursor: pointer; border: 1px solid #ddd; background: #f8f9fa; border-radius: 4px; transition: 0.2s; }
+        .tool-btn:hover { background: #e2e6ea; }
+        .btn-paste { background: #e8f6fd; border-color: #3498db; color: #2980b9; width: 100%; font-weight: bold; margin-bottom: 15px;}
+        .btn-clear-sel { color: #c0392b; border-color: #e74c3c; margin-left: auto; }
+        .btn-clear-sel:hover { background: #fadbd8; }
+
+        /* File List */
+        .file-list { list-style: none; padding: 0; margin: 0 0 20px 0; max-height: 300px; overflow-y: auto; border: 1px solid #eee; border-radius: 4px; }
+        .file-item { padding: 8px 10px; border-bottom: 1px solid #eee; display: flex; align-items: center; gap: 10px; background: #fff; transition: 0.2s; }
+        .file-item:last-child { border-bottom: none; }
+        .file-item:hover { background: #f9f9f9; }
+        
+        /* File Name & Rename Input */
+        .file-name-container { flex-grow: 1; display: flex; align-items: center; overflow: hidden; }
+        .file-name { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; margin-right: 5px; }
+        .rename-input { font-size: 14px; padding: 2px 5px; border: 1px solid #3498db; border-radius: 3px; display: none; width: 100%; }
+
+        /* Action Buttons */
+        .action-btn { background: none; border: none; cursor: pointer; padding: 4px; font-size: 16px; border-radius: 4px; transition: 0.2s; opacity: 0.6; }
+        .file-item:hover .action-btn { opacity: 1; }
+        .btn-edit:hover { background: #fff3cd; color: #f39c12; }
+        .btn-view:hover { background: #e8f6fd; color: #3498db; }
+        
+        /* Main Extract Button */
+        .main-btn { background: #3498db; color: white; border: none; padding: 12px; border-radius: 4px; font-size: 16px; font-weight: bold; cursor: pointer; width: 100%; transition: 0.2s; }
+        .main-btn:disabled { background: #bdc3c7; cursor: not-allowed; }
+        .main-btn:hover:not(:disabled) { background: #2980b9; }
+
+        .status { font-size: 11px; font-weight: bold; min-width: 50px; text-align: right; }
+        .status.pending { color: #f39c12; }
+        .status.success { color: #27ae60; }
+        .status.error { color: #c0392b; }
+
+        /* Logger */
+        #log { background: #2c3e50; color: #ecf0f1; padding: 15px; border-radius: 4px; font-family: monospace; font-size: 12px; height: 120px; overflow-y: auto; margin-top: 20px; }
+
+        /* Modal */
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 100; justify-content: center; align-items: center; }
+        .modal { background: white; padding: 20px; border-radius: 8px; width: 500px; max-width: 90%; max-height: 80vh; display: flex; flex-direction: column; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 10px; }
+        .modal-title { font-weight: bold; font-size: 18px; }
+        .modal-close { background: none; border: none; font-size: 20px; cursor: pointer; }
+        .modal-body { flex-grow: 1; overflow-y: auto; background: #f8f9fa; padding: 10px; border-radius: 4px; font-family: monospace; white-space: pre-wrap; font-size: 13px; border: 1px solid #ddd; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>MTG Card Extractor</h1>
+    
+    <div class="drop-zone" id="dropZone">
+        <p>Drag & Drop .txt files here</p>
+        <input type="file" id="fileInput" multiple accept=".txt">
+    </div>
+
+    <button class="tool-btn btn-paste" onclick="pasteFromClipboard()">📋 Paste Text from Clipboard as New File</button>
+
+    <div class="toolbar">
+        <button class="tool-btn" onclick="checkAll(true)">Check All</button>
+        <button class="tool-btn" onclick="checkAll(false)">Uncheck All</button>
+        <button class="tool-btn btn-clear-sel" onclick="clearSelected()">Remove Selected</button>
+    </div>
+    
+    <ul class="file-list" id="fileList"></ul>
+
+    <button class="main-btn" id="extractBtn" disabled>Extract & Download Excel</button>
+
+    <div id="log">Ready...</div>
+</div>
+
+<div class="modal-overlay" id="viewModal">
+    <div class="modal">
+        <div class="modal-header">
+            <span class="modal-title" id="modalTitle">File Content</span>
+            <button class="modal-close" onclick="closeModal()">×</button>
+        </div>
+        <div class="modal-body" id="modalContent">Loading...</div>
+    </div>
+</div>
+
+<script>
+    // --- STATE ---
+    const KNOWN_SUPERTYPES = new Set(["Basic", "Legendary", "Snow", "World", "Ongoing", "Elite", "Host"]);
+    let selectedFiles = []; // { file, id, status, checked, displayName }
+
+    // --- ELEMENTS ---
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const fileListEl = document.getElementById('fileList');
+    const extractBtn = document.getElementById('extractBtn');
+    const logEl = document.getElementById('log');
+    const modal = document.getElementById('viewModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalContent = document.getElementById('modalContent');
+
+    // --- EVENT LISTENERS ---
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => { e.preventDefault(); dropZone.classList.remove('dragover'); handleFiles(e.dataTransfer.files); });
+    fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+    // --- LOGIC ---
+
+    function log(msg) {
+        const line = document.createElement('div');
+        line.textContent = `> ${msg}`;
+        logEl.appendChild(line);
+        logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function handleFiles(files) {
+        let addedCount = 0;
+        for (let file of files) {
+            // Basic check for text or typical code files, or just accept everything and fail later
+            if (file.name.includes('.') || file.type.match('text.*')) {
+                const fileObj = {
+                    file: file,
+                    id: Math.random().toString(36).substr(2, 9),
+                    status: 'pending',
+                    checked: true,
+                    displayName: file.name
+                };
+                selectedFiles.push(fileObj);
+                renderFileItem(fileObj);
+                addedCount++;
+            }
+        }
+        if (addedCount > 0) log(`Added ${addedCount} files.`);
+        updateExtractButton();
+    }
+
+    async function pasteFromClipboard() {
+        try {
+            const text = await navigator.clipboard.readText();
+            if (!text.trim()) {
+                alert("Clipboard is empty or does not contain text.");
+                return;
+            }
+            
+            // Create a virtual file
+            const blob = new Blob([text], { type: 'text/plain' });
+            const file = new File([blob], `Clipboard-${new Date().toLocaleTimeString().replace(/:/g,'-')}.txt`, { type: "text/plain" });
+            
+            handleFiles([file]);
+            log("Pasted content from clipboard.");
+        } catch (err) {
+            console.error(err);
+            alert("Failed to read clipboard. Please allow permission or try dragging a file instead.");
+        }
+    }
+
+    function renderFileItem(item) {
+        const li = document.createElement('li');
+        li.className = 'file-item';
+        li.id = `item-${item.id}`;
+        
+        li.innerHTML = `
+            <input type="checkbox" ${item.checked ? 'checked' : ''} onchange="toggleCheck('${item.id}', this.checked)">
+            
+            <div class="file-name-container">
+                <span class="file-name" id="name-${item.id}" onclick="viewFile('${item.id}')" title="${item.displayName}">${item.displayName}</span>
+                <input type="text" class="rename-input" id="input-${item.id}" value="${item.displayName.replace('.txt','')}" onblur="confirmRename('${item.id}')" onkeydown="handleRenameKey(event, '${item.id}')">
+            </div>
+
+            <button class="action-btn btn-edit" onclick="startRename('${item.id}')" title="Rename File">✏️</button>
+            <button class="action-btn btn-view" onclick="viewFile('${item.id}')" title="View Content">👁️</button>
+            <span class="status pending" id="status-${item.id}">Ready</span>
+        `;
+        fileListEl.appendChild(li);
+    }
+
+    // --- RENAMING LOGIC ---
+    function startRename(id) {
+        const nameSpan = document.getElementById(`name-${id}`);
+        const input = document.getElementById(`input-${id}`);
+        
+        nameSpan.style.display = 'none';
+        input.style.display = 'block';
+        input.focus();
+    }
+
+    function confirmRename(id) {
+        const nameSpan = document.getElementById(`name-${id}`);
+        const input = document.getElementById(`input-${id}`);
+        const item = selectedFiles.find(f => f.id === id);
+
+        if (item) {
+            let newName = input.value.trim();
+            if (newName && !newName.endsWith('.xlsx')) {
+                // Keep it visual, we append extension later or keep it if user typed it
+                // For simplicity, we assume output is always .xlsx, so just store the base name
+                if (newName.toLowerCase().endsWith('.txt')) newName = newName.slice(0, -4);
+                item.displayName = newName + ".txt"; // visually keep txt
+            }
+            nameSpan.textContent = item.displayName;
+            nameSpan.title = item.displayName;
+        }
+
+        input.style.display = 'none';
+        nameSpan.style.display = 'block';
+    }
+
+    function handleRenameKey(e, id) {
+        if (e.key === 'Enter') confirmRename(id);
+    }
+
+    // --- CHECKBOX LOGIC ---
+    function toggleCheck(id, isChecked) {
+        const item = selectedFiles.find(f => f.id === id);
+        if (item) item.checked = isChecked;
+        updateExtractButton();
+    }
+
+    function checkAll(state) {
+        selectedFiles.forEach(f => f.checked = state);
+        // Update UI
+        document.querySelectorAll('.file-item input[type="checkbox"]').forEach(cb => cb.checked = state);
+        updateExtractButton();
+    }
+
+    function clearSelected() {
+        const toRemove = selectedFiles.filter(f => f.checked);
+        if (toRemove.length === 0) return;
+
+        toRemove.forEach(f => {
+            const li = document.getElementById(`item-${f.id}`);
+            if (li) li.remove();
+        });
+        
+        selectedFiles = selectedFiles.filter(f => !f.checked);
+        updateExtractButton();
+        log(`Removed ${toRemove.length} files.`);
+    }
+
+    // --- VIEW LOGIC ---
+    async function viewFile(id) {
+        const item = selectedFiles.find(f => f.id === id);
+        if (!item) return;
+
+        modalTitle.textContent = item.displayName;
+        modal.style.display = "flex";
+        
+        try {
+            const text = await item.file.text();
+            modalContent.textContent = text || "(Empty File)";
+        } catch (e) {
+            modalContent.textContent = "Error reading file content.";
+        }
+    }
+
+    function closeModal() { modal.style.display = "none"; }
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+
+    // --- MAIN ACTION ---
+    function updateExtractButton() {
+        const hasChecked = selectedFiles.some(f => f.checked);
+        extractBtn.disabled = !hasChecked;
+        extractBtn.textContent = hasChecked ? "Extract & Download Selected" : "Select files to extract";
+    }
+
+    extractBtn.addEventListener('click', async () => {
+        const targetFiles = selectedFiles.filter(f => f.checked);
+        if (targetFiles.length === 0) return;
+
+        extractBtn.disabled = true;
+        extractBtn.textContent = "Processing...";
+        
+        for (let item of targetFiles) {
+            await processSingleFile(item);
+        }
+        
+        extractBtn.disabled = false;
+        extractBtn.textContent = "Extraction Complete";
+        log("Batch job finished.");
+    });
+
+    async function processSingleFile(item) {
+        const statusSpan = document.getElementById(`status-${item.id}`);
+        statusSpan.textContent = "Running...";
+        statusSpan.style.color = "#3498db";
+        
+        try {
+            const text = await item.file.text();
+            const names = parseCardNames(text);
+            
+            if (names.length === 0) throw new Error("No names found");
+
+            const cardData = await fetchFromScryfall(names);
+            const excelData = parseCardData(cardData);
+            
+            // Use the displayName (without .txt) + .xlsx
+            let outName = item.displayName.replace(/\.txt$/i, '') + ".xlsx";
+            saveExcel(excelData, outName);
+            
+            statusSpan.textContent = "Done";
+            statusSpan.className = "status success";
+            
+        } catch (e) {
+            console.error(e);
+            log(`Error [${item.displayName}]: ${e.message}`);
+            statusSpan.textContent = "Error";
+            statusSpan.className = "status error";
+        }
+    }
+
+    // --- HELPER FUNCTIONS (API & PARSING) ---
+    function parseCardNames(text) {
+        const lines = text.split(/\r?\n/);
+        const cleanNames = [];
+        const regex = /^\s*(?:\d+\s*x?\s+)?(.+?)\s*$/;
+        for (let line of lines) {
+            line = line.trim();
+            if (!line) continue;
+            const match = line.match(regex);
+            if (match) cleanNames.push(match[1]);
+            else cleanNames.push(line);
+        }
+        return cleanNames;
+    }
+
+    async function fetchFromScryfall(names) {
+        const url = "https://api.scryfall.com/cards/collection";
+        const found = [];
+        const batchSize = 75;
+        
+        for (let i = 0; i < names.length; i += batchSize) {
+            const batch = names.slice(i, i + batchSize);
+            const identifiers = batch.map(name => ({ name: name }));
+            
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ identifiers: identifiers })
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                found.push(...data.data);
+                await new Promise(r => setTimeout(r, 100));
+            } catch (err) {
+                log(`API Error: ${err.message}`);
+            }
+        }
+        return found;
+    }
+
+    function parseCardData(cards) {
+        let maxRules = 0;
+        const processed = cards.map(card => {
+            const row = {};
+            row['Name'] = card.name;
+            let cost = card.mana_cost;
+            if (!cost && card.card_faces) cost = card.card_faces[0].mana_cost;
+            row['Mana Cost'] = cost || "";
+            
+            const types = parseTypeLine(card.type_line);
+            row['Supertypes'] = types.sup;
+            row['Types'] = types.typ;
+            row['Subtypes'] = types.sub;
+            
+            let rawText = "";
+            if (card.oracle_text) rawText = card.oracle_text;
+            else if (card.card_faces) {
+                rawText = card.card_faces
+                    .filter(f => f.oracle_text)
+                    .map(f => `[${f.name}]: ${f.oracle_text}`)
+                    .join("\n");
+            }
+            
+            const lines = rawText.split('\n');
+            if (lines.length > maxRules) maxRules = lines.length;
+            lines.forEach((l, idx) => { row[`Rules Text ${idx + 1}`] = l; });
+
+            let flavor = card.flavor_text;
+            if (!flavor && card.card_faces) flavor = card.card_faces.map(f => f.flavor_text).join(" // ");
+            row['Flavor Text'] = flavor || "";
+
+            let pt = "";
+            const typeStr = (row['Types'] + row['Subtypes']).toLowerCase();
+            if (typeStr.includes("creature") || typeStr.includes("vehicle")) {
+                if (card.power) pt = `${card.power}/${card.toughness}`;
+                else if (card.card_faces) pt = card.card_faces.filter(f => f.power).map(f => `${f.power}/${f.toughness}`).join(" // ");
+            }
+            row['Power/Toughness'] = pt;
+            return row;
+        });
+
+        return processed.map(row => {
+            const newRow = {
+                'Name': row['Name'], 'Mana Cost': row['Mana Cost'],
+                'Supertypes': row['Supertypes'], 'Types': row['Types'], 'Subtypes': row['Subtypes']
+            };
+            for (let i = 1; i <= maxRules; i++) newRow[`Rules Text ${i}`] = row[`Rules Text ${i}`] || "";
+            newRow['Flavor Text'] = row['Flavor Text'];
+            newRow['Power/Toughness'] = row['Power/Toughness'];
+            return newRow;
+        });
+    }
+
+    function parseTypeLine(typeLine) {
+        if (!typeLine) return { sup: "", typ: "", sub: "" };
+        let main = typeLine, sub = "";
+        if (typeLine.includes("—")) [main, sub] = typeLine.split("—");
+        else if (typeLine.includes("-")) [main, sub] = typeLine.split("-");
+        
+        const words = main.trim().split(/\s+/);
+        const sups = [], typs = [];
+        for (let w of words) {
+            if (KNOWN_SUPERTYPES.has(w)) sups.push(w);
+            else typs.push(w);
+        }
+        return { sup: sups.join(" "), typ: typs.join(" "), sub: sub ? sub.trim() : "" };
+    }
+
+    function saveExcel(data, filename) {
+        const ws = XLSX.utils.json_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Cards");
+        XLSX.writeFile(wb, filename);
+    }
+</script>
+
+</body>
+</html>
